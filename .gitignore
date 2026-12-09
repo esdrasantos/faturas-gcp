@@ -1,0 +1,7 @@
+.env
+*.json
+.venv/
+logs/
+dados/
+__pycache__/
+.ipynb_checkpoints/
