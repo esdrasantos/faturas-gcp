@@ -90,7 +90,8 @@ faturas-gcp/
 │   ├── 20_ouro_gasto_categoria_mes.sql
 │   ├── 25_ouro_gasto_dia_semana.sql
 │   └── 30_ouro_parcelas_futuras.sql
-├── notebooks/                    # cadernos de análise estatística
+├── cadernos/
+│   └── estatistica_descritiva.ipynb  # estatística descritiva dos gastos
 ├── dados/                        # FORA do Git
 │   ├── entrada/                  # solte aqui o PDF baixado
 │   └── processados/              # o pipeline move o PDF para cá depois do envio
@@ -221,7 +222,18 @@ pip install -r requirements.txt
 
 Se a ativação der erro de "execução de scripts desabilitada", rode uma vez `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
-`requirements.txt` traz: `pdfplumber` (PDF), `pandas` e `pyarrow` (tabelas e Parquet), `google-cloud-storage`, `google-cloud-bigquery` e `db-dtypes` (GCP) e `python-dotenv` (`.env`). Para os cadernos, veja [abaixo](#cadernos-de-análise-jupyter-no-vs-code).
+O `requirements.txt` traz **todas** as dependências do projeto, então esse único `pip install` já prepara os scripts e os cadernos:
+
+| Grupo | Pacotes |
+|---|---|
+| Leitura dos PDFs | `pdfplumber` |
+| Tabelas e Parquet | `pandas`, `pyarrow` |
+| Google Cloud | `google-cloud-storage`, `google-cloud-bigquery`, `db-dtypes`, `pandas-gbq` |
+| Configuração | `python-dotenv` |
+| Cadernos e análise | `ipykernel`, `matplotlib`, `seaborn`, `scipy`, `statsmodels` |
+| Exportar caderno em PDF | `nbconvert[webpdf]` |
+
+> Como o `Dockerfile` instala o mesmo `requirements.txt`, mudar esse arquivo pede `docker compose up -d --build` para o Airflow enxergar a mudança.
 
 ---
 
@@ -391,21 +403,32 @@ E em seguida o ouro: rode `python src\atualizar_ouro.py` ou dispare a DAG com **
 
 ## Cadernos de análise (Jupyter no VS Code)
 
-Os cadernos em `notebooks/` leem a camada ouro, principalmente `faturas_ouro.transacoes`, e fazem a análise estatística: estatística descritiva, distribuição dos valores e outliers (IQR), Pareto/curva ABC, recorrência e assinaturas, fim de semana × dia útil (Mann-Whitney, Kruskal-Wallis), categorias × fim de semana (qui-quadrado), série diária com médias móveis, tendência mensal, previsão da próxima fatura e peso das parcelas futuras, além de probabilidades empíricas.
+Os cadernos em `cadernos/` leem a camada ouro, principalmente `faturas_ouro.transacoes`, e fazem a análise estatística dos gastos.
+
+### `estatistica_descritiva.ipynb`
+
+Analisa as compras e financiamentos (sem pagamentos e estornos), por compra e por dia, nesta ordem:
+
+1. **Preparação:** carga da camada ouro, conferência de tipos, nulos e duplicados, e a tabela diária (`n_compras`, `total_gasto`) com os dias sem compra como zero (`reindex` com `pd.date_range`).
+2. **Tendência central e dispersão:** média, mediana, moda, desvio-padrão, variância, amplitude, coeficiente de variação, quartis e IQR.
+3. **Forma da distribuição:** assimetria e curtose (também em escala log), histograma com KDE e ECDF.
+4. **Outliers:** boxplot, regra do IQR e comparação das estatísticas com e sem outliers.
+5. **Por categoria:** tabela de estatísticas, total em barras, violinos e Pareto das categorias.
+6. **Por estabelecimento:** top 10 por total e por frequência e concentração do gasto (Pareto).
+7. **No tempo:** gasto mensal, médias e medianas móveis de 7 dias, gasto diário por dia da semana e heatmap mês × dia da semana.
+8. **Relação entre variáveis:** correlação de Spearman entre nº de compras e gasto do dia e dispersão com linha de regressão.
+
+Cada medida vem com um texto de interpretação impresso junto do resultado, com as regras de leitura e uma conclusão calculada a partir dos dados de quem roda o caderno. Por isso o caderno não traz conclusões fixas: ele serve para qualquer pessoa analisar as próprias faturas. Próximos passos: probabilidades úteis (empíricas e por modelo, como a log-normal) e regressão com análise de resíduos.
 
 ### Configurar
 
-1. Instale as bibliotecas de análise no mesmo `.venv`:
-   ```powershell
-   pip install ipykernel matplotlib seaborn scipy statsmodels pandas-gbq
-   ```
-   (Se preferir, acrescente ao `requirements.txt`: `ipykernel>=6.29`, `matplotlib>=3.8`, `seaborn>=0.13`, `scipy>=1.12`, `statsmodels>=0.14`, `pandas-gbq>=0.23`. Lembre de reconstruir a imagem do Airflow se fizer isso.)
+1. As bibliotecas de análise já vêm no `requirements.txt` ([Ambiente Python](#3-ambiente-python)); não há nada extra para instalar.
 2. No VS Code, abra o `.ipynb` e escolha o `.venv` como kernel (canto superior direito).
 3. A autenticação é a mesma do pipeline: `gcloud auth application-default login`, feito uma vez no terminal. O caderno **não faz login** e não guarda nenhuma credencial.
 
 ### Ler os dados
 
-O ID do projeto vem do `.env` (uma pasta acima de `notebooks/`):
+O ID do projeto vem do `.env` (uma pasta acima de `cadernos/`):
 
 ```python
 import os
@@ -417,7 +440,9 @@ load_dotenv("../.env")
 PROJETO = os.getenv("GCP_PROJECT")
 
 client = bigquery.Client(project=PROJETO)
-df = client.query(f"SELECT * FROM `{PROJETO}.faturas_ouro.transacoes`").to_dataframe()
+df = client.query(f"SELECT * FROM `{PROJETO}.faturas_ouro.transacoes`").to_dataframe(
+    create_bqstorage_client=False   # tabelas pequenas: dispensa a BigQuery Storage API
+)
 
 df["data_compra"] = pd.to_datetime(df["data_compra"])
 df["valor_brl"] = df["valor_brl"].astype(float)   # NUMERIC chega como Decimal (object)
@@ -440,6 +465,26 @@ pandas_gbq.to_gbq(resultado, "faturas_ouro.estat_exemplo", project_id=PROJETO,
 ```
 
 Essas tabelas só se atualizam quando o caderno é executado. Quando uma análise estiver estável, o caminho é levar o código para um script em `src\` e chamá-lo numa tarefa nova da DAG, depois de `atualizar_ouro`.
+
+### Exportar os resultados em PDF
+
+O `nbconvert` com `webpdf` gera o PDF por um navegador embutido (Chromium), sem precisar do TeX/xelatex. Rode o caderno inteiro e salve-o antes de exportar.
+
+Uma vez só, com o `.venv` ativado, baixe o navegador usado na conversão (ele não é um pacote Python, por isso não está no `requirements.txt`):
+
+```powershell
+playwright install chromium
+```
+
+Depois, na raiz do projeto:
+
+```powershell
+jupyter nbconvert --to webpdf cadernos/estatistica_descritiva.ipynb --no-input
+```
+
+- O PDF é salvo ao lado do caderno, em `cadernos/estatistica_descritiva.pdf`.
+- `--no-input` esconde as células de código e mantém só os textos, as tabelas e os gráficos. Tire essa opção para incluir o código.
+- O PDF leva as **saídas** das células, ou seja, valores e estabelecimentos reais. Ele fica fora do Git pelo `*.pdf` do `.gitignore`; não o publique sem anonimizar.
 
 ---
 
@@ -553,4 +598,7 @@ Se um segredo for enviado por engano, apagar o arquivo num novo commit **não ba
 | DAG não aparece | Espere ~1 minuto e veja o aviso de *import errors* no topo da interface. |
 | Categoria nova não aparece no painel | Rode `processar_prata.py --reprocessar` e depois o ouro (`forcar_ouro`). |
 | Boxplot vazio ou erro de tipo no caderno | Converta `valor_brl` com `.astype(float)`. |
+| `UserWarning: BigQuery Storage module not found` no caderno | Só um aviso: os dados vieram pela API REST. Use `.to_dataframe(create_bqstorage_client=False)` para silenciá-lo. |
+| Exportar o caderno pelo VS Code falha (`pyzmq`, `xelatex`) | Recuse a instalação que o VS Code sugere e exporte pelo terminal com `jupyter nbconvert --to webpdf …` ([Exportar os resultados em PDF](#exportar-os-resultados-em-pdf)). |
+| `webpdf` reclama que não encontrou o Chromium | Rode uma vez `playwright install chromium` com o `.venv` ativado. |
 | Tabela externa da prata dá erro de região | Dataset e bucket precisam estar na mesma região (`BQ_LOCATION`). |
