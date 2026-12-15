@@ -1,0 +1,50 @@
+{
+  // Ambiente para rodar os cadernos (e os scripts) no GitHub Codespaces ou no
+  // VS Code com Dev Containers. O login no Google continua manual:
+  //   gcloud auth application-default login --no-launch-browser
+  "name": "faturas-gcp",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12-bookworm",
+
+  "features": {
+    // Google Cloud CLI (gcloud), usada para gerar a credencial do BigQuery
+    "ghcr.io/dhoeric/features/google-cloud-cli:1": {}
+  },
+
+  // Segredos do Codespaces que o ambiente pede ao ser criado.
+  // Eles chegam como variáveis de ambiente, que o load_dotenv não sobrescreve.
+  "secrets": {
+    "GCP_PROJECT": {
+      "description": "ID do projeto no Google Cloud (gcloud projects list → PROJECT_ID)"
+    },
+    "GCS_BUCKET": {
+      "description": "Nome do bucket do lakehouse, sem gs:// (só para rodar os scripts do pipeline)"
+    }
+  },
+
+  "containerEnv": {
+    "BQ_LOCATION": "us-central1"
+  },
+
+  // Dependências do projeto + bibliotecas dos cadernos
+  "postCreateCommand": "pip install --user -r requirements.txt ipykernel matplotlib seaborn scipy statsmodels pandas-gbq nbstripout && nbstripout --install || true",
+
+  // Lembra do login a cada vez que o Codespace abre
+  "postAttachCommand": "gcloud auth application-default print-access-token >/dev/null 2>&1 && echo 'Credencial do Google OK.' || echo 'Faça o login: gcloud auth application-default login --no-launch-browser'",
+
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "ms-toolsai.jupyter"
+      ],
+      "settings": {
+        "python.defaultInterpreterPath": "/usr/local/bin/python",
+        "jupyter.notebookFileRoot": "${fileDirname}"
+      }
+    }
+  },
+
+  "hostRequirements": {
+    "cpus": 2
+  }
+}

@@ -1,5 +1,7 @@
 .env
 *.json
+!.vscode/*.json
+!.devcontainer/*.json
 .venv/
 logs/
 dados/
