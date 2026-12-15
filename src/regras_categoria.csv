@@ -4,6 +4,7 @@ UBER,Transporte
 TEMBICI,Transporte
 UNIPARK,Transporte
 POSTO,Combustível
+UNIDASUL,Mercado
 99FOOD,Delivery
 IFOOD,Delivery
 IFD*,Delivery
@@ -15,7 +16,6 @@ COFFEE,Alimentação
 TEMAKI,Alimentação
 BAR ,Alimentação
 FOODS,Alimentação
-UNIDASUL,Mercado
 MACROMIX,Mercado
 STOK CENTER,Mercado
 BOURBON,Mercado
